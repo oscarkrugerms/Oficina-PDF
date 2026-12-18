@@ -4,6 +4,9 @@ Ferramentas em português para trabalhar com PDFs no navegador. Os documentos s�
 
 ## Versão 0.1.0
 
+- **Imagens para PDF** reúne JPG, PNG e WebP em páginas A4 com orientação automática. As imagens são convertidas para JPEG com fundo branco e lado maior de até 3508 pixels. Use a seta para alterar a ordem.
+- **Comprimir PDF** oferece três níveis de compressão com perdas para digitalizações. Cada página vira uma imagem JPEG. A cópia perde texto pesquisável, links, assinaturas digitais e campos interativos. Confira a legibilidade. O download só começa se houver redução.
+
 - **PDF para Markdown** gera um arquivo .md com uma seção para cada página e prévia antes do download. Páginas sem texto extraível recebem um aviso.
 - **Unir PDFs** combina dois ou mais documentos. Use a seta para subir um arquivo na lista.
 - **Extrair páginas** aceita intervalos e páginas avulsas. Por exemplo, `4, 1-2` exporta as páginas 4, 1 e 2 nessa ordem. Repetições são ignoradas.

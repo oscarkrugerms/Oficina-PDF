@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import {
   FileText,
   Files,
+  Images,
+  Shrink,
   Scissors,
   ShieldCheck,
   UploadCloud,
@@ -10,7 +12,7 @@ import {
   X,
   ArrowRight,
 } from "lucide-react";
-import { combine, markdown } from "./pdf";
+import { compress, imagesPdf, combine, markdown } from "./pdf";
 import "./style.css";
 
 const modes = [
@@ -32,6 +34,18 @@ const modes = [
     hint: "Crie um PDF com as páginas escolhidas.",
     action: "Extrair e baixar",
   },
+  {
+    icon: Shrink,
+    title: "Comprimir PDF",
+    hint: "Reduza o tamanho de digitalizações.",
+    action: "Comprimir e baixar",
+  },
+  {
+    icon: Images,
+    title: "Imagens para PDF",
+    hint: "Reúna JPG, PNG e WebP em um PDF.",
+    action: "Criar e baixar PDF",
+  },
 ];
 
 function download(blob: Blob, name: string) {
@@ -42,13 +56,24 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-function Tool({ mode }: { mode: number }) {
+function Tool({
+  mode,
+  busy,
+  setBusy,
+}: {
+  mode: number;
+  busy: boolean;
+  setBusy: (v: boolean) => void;
+}) {
   const [files, setFiles] = useState<File[]>([]);
   const [range, setRange] = useState("");
-  const [busy, setBusy] = useState(false);
+
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState("");
-  const multi = mode === 1;
+  const images = mode === 4;
+  const multi = mode === 1 || images;
+  const [level, setLevel] = useState(1);
+  const pattern = images ? /\.(jpe?g|png|webp)$/i : /\.pdf$/i;
   const name = files[0]?.name.replace(/\.pdf$/i, "");
   function update(list: File[]) {
     setMessage("");
@@ -58,15 +83,37 @@ function Tool({ mode }: { mode: number }) {
   function add(list: FileList) {
     if (!list.length || busy) return;
     if (!multi && list.length > 1) return setMessage("Escolha apenas um PDF.");
-    if ([...list].some((f) => !/\.pdf$/i.test(f.name)))
-      return setMessage("Selecione arquivos PDF.");
+    if ([...list].some((f) => !pattern.test(f.name)))
+      return setMessage(
+        images ? "Selecione JPG, PNG ou WebP." : "Selecione arquivos PDF.",
+      );
     update(multi ? [...files, ...list] : [...list]);
   }
   async function run() {
     setBusy(true);
     setMessage("");
     try {
-      if (mode === 0) {
+      if (images) {
+        download(await imagesPdf(files), "imagens.pdf");
+        setMessage("Download iniciado.");
+      } else if (mode === 3) {
+        const file = files[0];
+        const result = await compress(file, level, setMessage);
+        if (result.size >= file.size)
+          return setMessage(
+            "O resultado não ficou menor. Mantenha o original ou tente uma compressão mais forte.",
+          );
+        download(result, name + "-comprimido.pdf");
+        const size = (n: number) => n.toLocaleString("pt-BR") + " bytes";
+        setMessage(
+          size(file.size) +
+            " → " +
+            size(result.size) +
+            " • redução de " +
+            ((1 - result.size / file.size) * 100).toFixed(1) +
+            "%",
+        );
+      } else if (mode === 0) {
         const { text, blank } = await markdown(files[0]);
         setPreview(text);
         setMessage(
@@ -85,7 +132,9 @@ function Tool({ mode }: { mode: number }) {
       setMessage(
         e instanceof Error && e.message.startsWith("Informe páginas")
           ? e.message
-          : "Não foi possível ler o PDF. Verifique se está íntegro e sem senha.",
+          : images
+            ? "Não foi possível converter as imagens. Verifique os formatos e o tamanho."
+            : "Não foi possível ler o PDF. Verifique se está íntegro e sem senha.",
       );
     } finally {
       setBusy(false);
@@ -104,7 +153,7 @@ function Tool({ mode }: { mode: number }) {
         <input
           className="sr-only"
           type="file"
-          accept=".pdf"
+          accept={images ? ".jpg,.jpeg,.png,.webp" : ".pdf"}
           multiple={multi}
           onChange={(e) => {
             add(e.target.files!);
@@ -112,7 +161,13 @@ function Tool({ mode }: { mode: number }) {
           }}
         />
         <UploadCloud size={36} />
-        <strong>{multi ? "Adicionar PDFs" : "Selecionar PDF"}</strong>
+        <strong>
+          {images
+            ? "Adicionar imagens"
+            : multi
+              ? "Adicionar PDFs"
+              : "Selecionar PDF"}
+        </strong>
         <span>ou arraste {multi ? "os arquivos" : "o arquivo"} para cá</span>
       </label>
       {files.map((f, i) => (
@@ -152,15 +207,33 @@ function Tool({ mode }: { mode: number }) {
           />
         </label>
       )}
+      {mode === 3 && (
+        <label className="block mt-5">
+          Compressão
+          <select
+            className="border p-2 rounded ml-3"
+            value={level}
+            onChange={(e) => setLevel(Number(e.target.value))}
+          >
+            <option value="0">Leve</option>
+            <option value="1">Equilibrada</option>
+            <option value="2">Forte</option>
+          </select>
+        </label>
+      )}
       <p>
-        {mode === 0
-          ? "Para PDFs com texto selecionável. Imagens e tabelas podem perder informações."
-          : "O novo PDF pode perder assinaturas digitais e formulários. Guarde os originais."}
+        {images
+          ? "Uma imagem por página A4, com orientação automática e fundo branco. Use as setas para ordenar."
+          : mode === 3
+            ? "Para digitalizações. Converte cada página em imagem, com perda de qualidade, texto pesquisável, links, formulários e assinaturas digitais. Guarde o original e confira a legibilidade."
+            : mode === 0
+              ? "Para PDFs com texto selecionável. Imagens e tabelas podem perder informações."
+              : "O novo PDF pode perder assinaturas digitais e formulários. Guarde os originais."}
       </p>
       {!preview && (
         <button
           className="primary"
-          disabled={files.length < (multi ? 2 : 1) || busy}
+          disabled={files.length < (mode === 1 ? 2 : 1) || busy}
           onClick={run}
         >
           {busy ? "Processando…" : modes[mode].action}
@@ -194,6 +267,7 @@ function Tool({ mode }: { mode: number }) {
 }
 
 function App() {
+  const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState(0);
   return (
     <>
@@ -212,6 +286,7 @@ function App() {
           {modes.map(({ title, hint, icon: Icon }, i) => (
             <button
               key={title}
+              disabled={busy}
               className="card"
               aria-pressed={mode === i}
               onClick={() => setMode(i)}
@@ -223,7 +298,7 @@ function App() {
           ))}
         </div>
         <section>
-          <Tool key={mode} mode={mode} />
+          <Tool busy={busy} setBusy={setBusy} key={mode} mode={mode} />
         </section>
         <footer>
           Seus arquivos ficam neste dispositivo. Trocar de ferramenta limpa a
